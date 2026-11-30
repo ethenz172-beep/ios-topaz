@@ -1082,16 +1082,19 @@ diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
 diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
 --- a/iokit/Kernel/IOService.cpp
 +++ b/iokit/Kernel/IOService.cpp
-@@ -3749,11 +3749,22 @@
+@@ -3749,11 +3749,25 @@
  	if (willNotify) {
 +		extern void sweet_fbcon_stage(unsigned int stage) __asm__("_sweet_fbcon_stage");
-+		const bool traceSync = notify->handler == &IOService::syncNotificationHandler;
  		ret = (*notify->handler)(notify->target, notify->ref, this, notify);
-+		if (traceSync) {
-+			sweet_fbcon_stage(57);
-+		}
  
  		LOCKWRITENOTIFY();
++		const bool traceSync = notify->handler == &IOService::syncNotificationHandler &&
++		    (notify->state & kIOServiceNotifyWaiter) != 0;
++		if (traceSync) {
++			sweet_fbcon_stage(57);
++			kprintf("SAGIT NOTIFY: completing callback=%llu\n",
++			    (unsigned long long)thread_tid(invocation.thread));
++		}
  		queue_remove( &notify->handlerInvocations, &invocation,
  		    _IOServiceNotifierInvocation *, link );
  		if (kIOServiceNotifyWaiter & notify->state) {

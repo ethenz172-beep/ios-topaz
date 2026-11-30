@@ -477,3 +477,5 @@ What it took today (in order): 0058 HID services (Apple IOHIDFamily-1915 user cl
 
 - Run 46028247628 built and temporarily booted read-only image 4ddecad62f33890e7fadfaf29ee7575e75e67c0c076a17b64c5ae8283cd2c085. Photo 8612f7cc shows BSD init completed, PID1 tid=166 still runnable on CPU0 at the 100 ms sample, and the sample itself running in tid=131. Record the thread interrupted when the sample becomes due and enable eight switch logs as the sample callback finishes.
 Run 46031523146 boot photo 78686d3a records notifier waiter 101 and callback 165. Add tiles 57 callback returned, 58 before notifier waiter wake, 59 after wake. Tiles are shared by synchronous service matching callbacks. Build and hardware verification pending.
+
+- Run 46453993320 boot photo bc60b125 shows waiter 101 blocked on callback 116; callback wait return is not visible. Restrict completion markers to synchronous callbacks with an active notifier waiter and print the callback TID after reacquiring the notification lock. CI and hardware pending.
