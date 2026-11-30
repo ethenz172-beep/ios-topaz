@@ -309,7 +309,7 @@ diff --git a/pexpert/arm/pe_serial.c b/pexpert/arm/pe_serial.c
 +		0xff000000u, 0xffff0000u, 0xffff8000u,
 +		0xffffff00u, 0xff00ff00u, 0xff00ffffu
 +	};
-+	if (fbcon_base == NULL || fbcon_status_x == 0 || stage == 0 || stage > 56) {
++	if (fbcon_base == NULL || fbcon_status_x == 0 || stage == 0 || stage > 59) {
 +		return;
 +	}
 +	uint32_t color = stage < 6 ? colors[stage] : FBCON_FG;
@@ -1079,3 +1079,29 @@ diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
 +				kprintf("SAGIT NOTIFY: callback wait returned\n");
 +			}
  		}
+diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
+--- a/iokit/Kernel/IOService.cpp
++++ b/iokit/Kernel/IOService.cpp
+@@ -3749,11 +3749,22 @@
+ 	if (willNotify) {
++		extern void sweet_fbcon_stage(unsigned int stage) __asm__("_sweet_fbcon_stage");
++		const bool traceSync = notify->handler == &IOService::syncNotificationHandler;
+ 		ret = (*notify->handler)(notify->target, notify->ref, this, notify);
++		if (traceSync) {
++			sweet_fbcon_stage(57);
++		}
+ 
+ 		LOCKWRITENOTIFY();
+ 		queue_remove( &notify->handlerInvocations, &invocation,
+ 		    _IOServiceNotifierInvocation *, link );
+ 		if (kIOServiceNotifyWaiter & notify->state) {
+ 			notify->state &= ~kIOServiceNotifyWaiter;
++			if (traceSync) {
++				sweet_fbcon_stage(58);
++			}
+ 			WAKEUPNOTIFY( notify );
++			if (traceSync) {
++				sweet_fbcon_stage(59);
++			}
+ 		}
+ 		UNLOCKNOTIFY();
