@@ -309,7 +309,7 @@ diff --git a/pexpert/arm/pe_serial.c b/pexpert/arm/pe_serial.c
 +		0xff000000u, 0xffff0000u, 0xffff8000u,
 +		0xffffff00u, 0xff00ff00u, 0xff00ffffu
 +	};
-+	if (fbcon_base == NULL || fbcon_status_x == 0 || stage == 0 || stage > 60) {
++	if (fbcon_base == NULL || fbcon_status_x == 0 || stage == 0 || stage > 61) {
 +		return;
 +	}
 +	uint32_t color = stage < 6 ? colors[stage] : FBCON_FG;
@@ -553,10 +553,11 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 +#include <kern/thread_call.h>
  #include <kern/thread_group.h>
  #include <kern/ledger.h>
-@@ -5617,6 +5622,81 @@
+@@ -5617,6 +5622,83 @@
 +/* Sample the first user thread after the bootstrap wake. */
 +extern void sagit_trace_bootstrap_runq(thread_t thread);
 +uint64_t sagit_pid1_sample_deadline;
++uint64_t sagit_pid1_one_second_deadline;
 +bool sagit_trace_next_timer_irq;
 +
 +void sagit_trace_pid1_interrupted_thread(void);
@@ -625,6 +626,7 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 +	thread_reference(thread);
 +	thread_call_setup(&sample_at_one_second, sagit_pid1_sample_at_one_second, thread);
 +	clock_interval_to_deadline(1, NSEC_PER_SEC, &deadline);
++	os_atomic_store(&sagit_pid1_one_second_deadline, deadline, relaxed);
 +	thread_call_enter_delayed(&sample_at_one_second, deadline);
 +	kprintf("SAGIT TASK: pid1 late sample armed\n");
 +}
@@ -717,7 +719,7 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
-@@ -1948,8 +1948,70 @@
+@@ -1948,8 +1948,76 @@
  	if (intid == sweet_vtimer_intid) {
  		sleh_interrupt_handler_prologue(state, DBG_INTR_TYPE_TIMER);
 +		extern uint64_t sagit_pid1_sample_deadline;
@@ -726,6 +728,12 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +		bool first_irq = os_atomic_xchg(&sagit_trace_next_timer_irq, false, relaxed);
 +		if (first_irq) {
 +			sweet_fbcon_stage(25);
++		}
++		extern uint64_t sagit_pid1_one_second_deadline;
++		uint64_t late_deadline = os_atomic_load(&sagit_pid1_one_second_deadline, relaxed);
++		if (late_deadline != 0 && mach_absolute_time() >= late_deadline) {
++			os_atomic_store(&sagit_pid1_one_second_deadline, 0, relaxed);
++			sweet_fbcon_stage(61);
 +		}
 +		uint64_t deadline = os_atomic_load(&sagit_pid1_sample_deadline, relaxed);
 +		/* Sagit bring-up arms this probe on its single boot CPU. */
