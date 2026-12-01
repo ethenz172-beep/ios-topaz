@@ -309,7 +309,7 @@ diff --git a/pexpert/arm/pe_serial.c b/pexpert/arm/pe_serial.c
 +		0xff000000u, 0xffff0000u, 0xffff8000u,
 +		0xffffff00u, 0xff00ff00u, 0xff00ffffu
 +	};
-+	if (fbcon_base == NULL || fbcon_status_x == 0 || stage == 0 || stage > 59) {
++	if (fbcon_base == NULL || fbcon_status_x == 0 || stage == 0 || stage > 60) {
 +		return;
 +	}
 +	uint32_t color = stage < 6 ? colors[stage] : FBCON_FG;
@@ -553,7 +553,7 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 +#include <kern/thread_call.h>
  #include <kern/thread_group.h>
  #include <kern/ledger.h>
-@@ -5617,6 +5622,66 @@
+@@ -5617,6 +5622,81 @@
 +/* Sample the first user thread after the bootstrap wake. */
 +extern void sagit_trace_bootstrap_runq(thread_t thread);
 +uint64_t sagit_pid1_sample_deadline;
@@ -598,10 +598,21 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 +	sagit_dispatch_samples = 8;
 +}
 +
++static void
++sagit_pid1_sample_at_one_second(thread_call_param_t param, __unused thread_call_param_t unused)
++{
++	thread_t thread = (thread_t)param;
++	extern void sweet_fbcon_stage(unsigned int stage);
++	sweet_fbcon_stage(60);
++	sagit_log_bootstrap_runq(thread, "1s");
++	thread_deallocate(thread);
++}
++
 +void
 +sagit_trace_bootstrap_runq(thread_t thread)
 +{
 +	static thread_call_data_t sample;
++	static thread_call_data_t sample_at_one_second;
 +	uint64_t deadline;
 +	sagit_pid1_tid = thread_tid(thread);
 +	kprintf("SAGIT TASK: pid1 tid=%llu\n", (unsigned long long)sagit_pid1_tid);
@@ -611,6 +622,10 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 +	clock_interval_to_deadline(100, NSEC_PER_MSEC, &deadline);
 +	os_atomic_store(&sagit_pid1_sample_deadline, deadline, relaxed);
 +	thread_call_enter_delayed(&sample, deadline);
++	thread_reference(thread);
++	thread_call_setup(&sample_at_one_second, sagit_pid1_sample_at_one_second, thread);
++	clock_interval_to_deadline(1, NSEC_PER_SEC, &deadline);
++	thread_call_enter_delayed(&sample_at_one_second, deadline);
 +	kprintf("SAGIT TASK: pid1 late sample armed\n");
 +}
 +
