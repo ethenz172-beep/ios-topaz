@@ -740,9 +740,9 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +		bool post_sample_checkpoint = false;
 +		if (deadline == 0 && late_deadline != 0 && post_sample_irqs < 8) {
 +			post_sample_irqs++;
-+			if (post_sample_irqs == 1 || post_sample_irqs == 8) {
++			if (post_sample_irqs <= 2 || post_sample_irqs == 8) {
 +				post_sample_checkpoint = true;
-+				sweet_fbcon_stage(post_sample_irqs == 1 ? 62 : 63);
++				sweet_fbcon_stage(post_sample_irqs == 1 ? 62 : post_sample_irqs == 2 ? 64 : 63);
 +				kprintf("SAGIT TIMER: post-sample irq=%u now=%llu deadline=%llu\n",
 +				    post_sample_irqs, (unsigned long long)now, (unsigned long long)late_deadline);
 +			}
