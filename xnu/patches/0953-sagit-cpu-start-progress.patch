@@ -309,7 +309,7 @@ diff --git a/pexpert/arm/pe_serial.c b/pexpert/arm/pe_serial.c
 +		0xff000000u, 0xffff0000u, 0xffff8000u,
 +		0xffffff00u, 0xff00ff00u, 0xff00ffffu
 +	};
-+	if (fbcon_base == NULL || fbcon_status_x == 0 || stage == 0 || stage > 61) {
++	if (fbcon_base == NULL || fbcon_status_x == 0 || stage == 0 || stage > 63) {
 +		return;
 +	}
 +	uint32_t color = stage < 6 ? colors[stage] : FBCON_FG;
@@ -719,7 +719,7 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
-@@ -1948,8 +1948,76 @@
+@@ -1948,8 +1948,89 @@
  	if (intid == sweet_vtimer_intid) {
  		sleh_interrupt_handler_prologue(state, DBG_INTR_TYPE_TIMER);
 +		extern uint64_t sagit_pid1_sample_deadline;
@@ -730,12 +730,25 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +			sweet_fbcon_stage(25);
 +		}
 +		extern uint64_t sagit_pid1_one_second_deadline;
++		uint64_t deadline = os_atomic_load(&sagit_pid1_sample_deadline, relaxed);
 +		uint64_t late_deadline = os_atomic_load(&sagit_pid1_one_second_deadline, relaxed);
-+		if (late_deadline != 0 && mach_absolute_time() >= late_deadline) {
++		uint64_t now = late_deadline != 0 ? mach_absolute_time() : 0;
++		static unsigned int post_sample_irqs;
++		if (first_irq) {
++			post_sample_irqs = 0;
++		}
++		if (deadline == 0 && late_deadline != 0 && post_sample_irqs < 8) {
++			post_sample_irqs++;
++			if (post_sample_irqs == 1 || post_sample_irqs == 8) {
++				sweet_fbcon_stage(post_sample_irqs == 1 ? 62 : 63);
++				kprintf("SAGIT TIMER: post-sample irq=%u now=%llu deadline=%llu\n",
++				    post_sample_irqs, (unsigned long long)now, (unsigned long long)late_deadline);
++			}
++		}
++		if (late_deadline != 0 && now >= late_deadline) {
 +			os_atomic_store(&sagit_pid1_one_second_deadline, 0, relaxed);
 +			sweet_fbcon_stage(61);
 +		}
-+		uint64_t deadline = os_atomic_load(&sagit_pid1_sample_deadline, relaxed);
 +		/* Sagit bring-up arms this probe on its single boot CPU. */
 +		static unsigned int irq_count;
 +		if (first_irq) {

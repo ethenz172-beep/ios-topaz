@@ -483,3 +483,5 @@ Run 46031523146 boot photo 78686d3a records notifier waiter 101 and callback 165
 - Run 46460936791 photo a81c0578 shows PID1 runnable on CPU0 at the 100 ms sample and no PID1 among the visible switches after the sample. Add independent one-second observation and tile 60. Boot verification pending.
 
 - Run 46750891809 photo 5026cedd shows PID1 still queued at ~100 ms, but no visible one-second callback. Use tile 61 when the timer IRQ handler observes the one-second deadline, separate from tile 60 on callback entry. CI and device verification pending.
+
+- Run 46761353078 boot photo 8b187551 shows the 100 ms PID1 sample but no visible one-second deadline or callback marker. Add tiles 62 and 63 plus clock/deadline logs at the first and eighth timer IRQ after the early sample deadline. CI and hardware verification pending.
