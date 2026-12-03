@@ -509,7 +509,7 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 +void
 +sagit_trace_platform_dispatch(void)
 +{
-+	sagit_dispatch_samples = 24;
++	sagit_dispatch_samples = 4;
 +}
 +static uint64_t sagit_pid1_tid;
 +
