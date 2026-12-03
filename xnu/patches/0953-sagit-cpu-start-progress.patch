@@ -519,13 +519,19 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
  	thread_t                        thread,
  	ast_t                           reason)
  {
-@@ -2946,6 +2949,25 @@
+@@ -2946,6 +2949,31 @@
  		    pl, (pl < 0 ? "unlocking an unlocked mutex or spinlock" :
  		    "blocking while holding a spinlock, or within interrupt context"));
  	}
 +	if (thread != self && sagit_pid1_tid != 0 && thread_tid(thread) == sagit_pid1_tid) {
 +		extern void sweet_fbcon_stage(unsigned int stage);
 +		sweet_fbcon_stage(44);
++		static bool logged_first_pid1_selection;
++		if (!os_atomic_xchg(&logged_first_pid1_selection, true, relaxed)) {
++			kprintf("SAGIT TASK: first pid1 selection tid=%llu cpu=%d init_cont=%d\n",
++			    (unsigned long long)thread_tid(thread), current_processor()->cpu_id,
++			    thread->continuation == (thread_continue_t)task_wait_to_return);
++		}
 +	}
 +	if (thread != self && thread->continuation == (thread_continue_t)task_wait_to_return) {
 +		extern void sweet_fbcon_stage(unsigned int stage);
