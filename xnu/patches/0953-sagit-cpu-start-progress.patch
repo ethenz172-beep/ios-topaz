@@ -288,7 +288,7 @@ diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
 diff --git a/pexpert/arm/pe_serial.c b/pexpert/arm/pe_serial.c
 --- a/pexpert/arm/pe_serial.c
 +++ b/pexpert/arm/pe_serial.c
-@@ -719,8 +719,35 @@
+@@ -719,8 +719,62 @@
  
  static volatile uint32_t *fbcon_base;
  static uint32_t fbcon_width, fbcon_height, fbcon_stride;
@@ -318,6 +318,33 @@ diff --git a/pexpert/arm/pe_serial.c b/pexpert/arm/pe_serial.c
 +		for (uint32_t x = fbcon_status_x + 12; x < fbcon_status_x + 28; x++) {
 +			line[x] = color;
 +		}
++	}
++}
++
++/*
++ * Tile on/off plus a small binary counter, so one screen photo shows whether
++ * the kernel is still running while the text console is silent.
++ */
++void
++sweet_fbcon_tile(unsigned int stage, int on)
++{
++	if (fbcon_base == NULL || fbcon_status_x == 0 || stage == 0 || stage > 79) {
++		return;
++	}
++	uint32_t color = on ? 0xffff00ffu : FBCON_BG;
++	for (uint32_t y = (stage - 1) * 24; y < stage * 24 - 8 && y < fbcon_height; y++) {
++		volatile uint32_t *line = fbcon_base + y * (fbcon_stride / 4);
++		for (uint32_t x = fbcon_status_x + 12; x < fbcon_status_x + 28; x++) {
++			line[x] = color;
++		}
++	}
++}
++
++void
++sweet_fbcon_counter(unsigned int base, unsigned int value, unsigned int bits)
++{
++	for (unsigned int i = 0; i < bits; i++) {
++		sweet_fbcon_tile(base + i, (value >> i) & 1);
 +	}
 +}
 +
@@ -725,11 +752,21 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
-@@ -1948,8 +1948,98 @@
+@@ -1948,8 +1948,108 @@
  	if (intid == sweet_vtimer_intid) {
  		sleh_interrupt_handler_prologue(state, DBG_INTR_TYPE_TIMER);
 +		extern uint64_t sagit_pid1_sample_deadline;
 +		extern void sweet_fbcon_stage(unsigned int stage);
++		extern void sweet_fbcon_counter(unsigned int base, unsigned int value, unsigned int bits);
++		static unsigned int sagit_heartbeat;
++		static unsigned int sagit_heartbeat_shown = 0xffffffffu;
++		if ((++sagit_heartbeat & 0x3f) == 0) {
++			unsigned int hb = (sagit_heartbeat >> 6) & 0xf;
++			if (hb != sagit_heartbeat_shown) {
++				sagit_heartbeat_shown = hb;
++				sweet_fbcon_counter(71, hb, 4);
++			}
++		}
 +		extern bool sagit_trace_next_timer_irq;
 +		bool first_irq = os_atomic_xchg(&sagit_trace_next_timer_irq, false, relaxed);
 +		if (first_irq) {
