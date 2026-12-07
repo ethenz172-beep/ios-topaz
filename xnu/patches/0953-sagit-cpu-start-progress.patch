@@ -309,10 +309,10 @@ diff --git a/pexpert/arm/pe_serial.c b/pexpert/arm/pe_serial.c
 +		0xff000000u, 0xffff0000u, 0xffff8000u,
 +		0xffffff00u, 0xff00ff00u, 0xff00ffffu
 +	};
-+	if (fbcon_base == NULL || fbcon_status_x == 0 || stage == 0 || stage > 63) {
++	if (fbcon_base == NULL || fbcon_status_x == 0 || stage == 0 || stage > 79) {
 +		return;
 +	}
-+	uint32_t color = stage < 6 ? colors[stage] : FBCON_FG;
++	uint32_t color = stage < 6 ? colors[stage] : (stage >= 65 ? 0xffff00ffu : FBCON_FG);
 +	for (uint32_t y = (stage - 1) * 24; y < stage * 24 - 8 && y < fbcon_height; y++) {
 +		volatile uint32_t *line = fbcon_base + y * (fbcon_stride / 4);
 +		for (uint32_t x = fbcon_status_x + 12; x < fbcon_status_x + 28; x++) {
@@ -989,19 +989,19 @@ diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
  	}while (false);
  
 +	if (traceBSD) {
-+		sweet_fbcon_stage(62);
++		sweet_fbcon_stage(65);
 +		if (result) {
-+			sweet_fbcon_stage(36);
++			sweet_fbcon_stage(66);
 +		}
-+		sweet_fbcon_stage(63);
++		sweet_fbcon_stage(67);
 +		IOLog("SAGIT IOBSD: before notification unlock\n");
-+		sweet_fbcon_stage(31);
++		sweet_fbcon_stage(68);
 +	}
  	UNLOCKNOTIFY();
 +	if (traceBSD) {
-+		sweet_fbcon_stage(32);
++		sweet_fbcon_stage(69);
 +		IOLog("SAGIT IOBSD: notification unlock returned\n");
-+		sweet_fbcon_stage(33);
++		sweet_fbcon_stage(70);
 +	}
  
  	if (checkInToken && cancellationHandler) {
