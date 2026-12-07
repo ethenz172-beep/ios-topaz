@@ -976,7 +976,7 @@ diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
  		if (!notify) {
  			break;
  		}
-@@ -6502,12 +6510,24 @@
+@@ -6502,12 +6510,29 @@
  			nanoseconds_to_absolutetime(timeout, &deadline);
  			clock_absolutetime_interval_to_deadline(deadline, &deadline);
  			SLEEPNOTIFYTO(&result, deadline);
@@ -989,14 +989,19 @@ diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
  	}while (false);
  
 +	if (traceBSD) {
++		sweet_fbcon_stage(62);
 +		if (result) {
 +			sweet_fbcon_stage(36);
 +		}
++		sweet_fbcon_stage(63);
 +		IOLog("SAGIT IOBSD: before notification unlock\n");
++		sweet_fbcon_stage(31);
 +	}
  	UNLOCKNOTIFY();
 +	if (traceBSD) {
++		sweet_fbcon_stage(32);
 +		IOLog("SAGIT IOBSD: notification unlock returned\n");
++		sweet_fbcon_stage(33);
 +	}
  
  	if (checkInToken && cancellationHandler) {
