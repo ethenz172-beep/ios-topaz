@@ -202,20 +202,26 @@ diff --git a/bsd/vfs/vfs_subr.c b/bsd/vfs/vfs_subr.c
 diff --git a/bsd/dev/sweet_ufs.c b/bsd/dev/sweet_ufs.c
 --- a/bsd/dev/sweet_ufs.c
 +++ b/bsd/dev/sweet_ufs.c
-@@ -979,12 +979,16 @@
+@@ -979,12 +979,22 @@
  int
  sweet_ufs_rootdev(dev_t *dev)
  {
 +	printf("SAGIT ROOT: UFS rootdev entered, ready=%d\n", su.ready);
++	extern void sweet_fbcon_stage(unsigned int stage);
++	sweet_fbcon_stage(75);
  	if (!su.ready) {
 +		printf("SAGIT ROOT: before UFS controller initialization\n");
  		int error = sweet_ufs_init();
++		sweet_fbcon_stage(76);
 +		printf("SAGIT ROOT: UFS init returned %d\n", error);
++		sweet_fbcon_stage(77);
  		if (error) {
  			return error;
  		}
  	}
++	sweet_fbcon_stage(78);
 +	printf("SAGIT ROOT: UFS rootdev ready\n");
++	sweet_fbcon_stage(79);
  	*dev = su.bdev;
  	return 0;
  }
@@ -761,7 +767,7 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +		static unsigned int sagit_heartbeat;
 +		static unsigned int sagit_heartbeat_shown = 0xffffffffu;
 +		if ((++sagit_heartbeat & 0x3f) == 0) {
-+			unsigned int hb = (sagit_heartbeat >> 6) & 0xf;
++			unsigned int hb = ((sagit_heartbeat >> 6) % 15u) + 1u;
 +			if (hb != sagit_heartbeat_shown) {
 +				sagit_heartbeat_shown = hb;
 +				sweet_fbcon_counter(71, hb, 4);
