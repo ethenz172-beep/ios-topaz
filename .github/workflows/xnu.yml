@@ -212,7 +212,7 @@ jobs:
           mkdir -p shim/out
           python3 tools/mkadt.py shim/out/sagit.adt --sagit
           python3 tools/mkpayload.py "$kernel" shim/out/sagit.adt shim/out/payload.bin \
-            --cmdline 'debug=0xc serial=3 cpus=1 keepsyms=1 startup_debug=1 -enable_kprintf_spam -noprogress sagit=1 sweettouch=0 sweethw=0 sweetbattery=0 sweetcpufreq=0 sweetbl=0 gpu=0 modem=0'
+            --cmdline 'debug=0xc serial=3 cpus=1 keepsyms=1 startup_debug=1 -enable_kprintf_spam -noprogress sagit=1 sweettouch=0 sweethw=0 sweetbattery=0 sweetcpufreq=0 sweetbl=0 gpu=0 modem=0 rd=ufsroot0 wdt=-1'
           SAGIT=1 ./shim/build.sh out/payload.bin
           sha256sum shim/out/sagit-shim.Image shim/out/sagit.adt shim/out/payload.bin > shim/out/SHA256SUMS
 
