@@ -542,7 +542,7 @@ diff --git a/osfmk/vm/vm_pageout.c b/osfmk/vm/vm_pageout.c
 diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 --- a/osfmk/kern/sched_prim.c
 +++ b/osfmk/kern/sched_prim.c
-@@ -2936,6 +2936,17 @@
+@@ -2936,6 +2936,18 @@
 +/* CPU 0 owns this one-shot diagnostic budget with interrupts masked. */
 +static unsigned int sagit_dispatch_samples;
 +void sagit_trace_platform_dispatch(void);
@@ -553,6 +553,7 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 +}
 +static uint64_t sagit_pid1_tid;
 +static thread_t sagit_pid1_thread;
++static unsigned int sagit_pid1_requeue_budget = 4;
 +
  static boolean_t
  thread_invoke(
@@ -560,7 +561,7 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
  	thread_t                        thread,
  	ast_t                           reason)
  {
-@@ -2946,6 +2949,37 @@
+@@ -2946,6 +2949,53 @@
  		    pl, (pl < 0 ? "unlocking an unlocked mutex or spinlock" :
  		    "blocking while holding a spinlock, or within interrupt context"));
  	}
@@ -592,6 +593,22 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 +			    sagit_pid1_thread->state, sagit_pid1_thread->sched_pri,
 +			    sagit_pid1_thread->runq == current_processor(),
 +			    sagit_pid1_thread == self);
++		}
++		if (sagit_pid1_thread != NULL && sagit_pid1_thread != self &&
++		    sagit_pid1_requeue_budget != 0) {
++			thread_t p1 = sagit_pid1_thread;
++			sagit_pid1_requeue_budget--;
++			thread_lock(p1);
++			kprintf("SAGIT RUNQ: pid1 bucket=%d pri=%d base=%d state=0x%x\n",
++			    (int)p1->th_sched_bucket, p1->sched_pri, p1->base_pri, p1->state);
++			if (p1->state & TH_RUN) {
++				boolean_t removed = thread_run_queue_remove(p1);
++				if (removed) {
++					thread_run_queue_reinsert(p1, SCHED_PREEMPT | SCHED_TAILQ);
++				}
++				kprintf("SAGIT RUNQ: pid1 requeued removed=%d\n", removed);
++			}
++			thread_unlock(p1);
 +		}
 +	}
 +
