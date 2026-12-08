@@ -561,7 +561,7 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
  	thread_t                        thread,
  	ast_t                           reason)
  {
-@@ -2946,6 +2949,53 @@
+@@ -2946,6 +2949,64 @@
  		    pl, (pl < 0 ? "unlocking an unlocked mutex or spinlock" :
  		    "blocking while holding a spinlock, or within interrupt context"));
  	}
@@ -604,9 +604,20 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 +			if (p1->state & TH_RUN) {
 +				boolean_t removed = thread_run_queue_remove(p1);
 +				if (removed) {
++					/*
++					 * The init thread sits in the SHARE_DF timeshare bucket at
++					 * BASEPRI_DEFAULT (31) while the kernel threads run in the
++					 * FIXPRI bucket at 91-95. With a single CPU the clutch
++					 * hierarchy never lets the lower bucket out, so promote the
++					 * init thread to the top kernel priority in that bucket.
++					 */
++					p1->base_pri = MAXPRI_KERNEL;
++					p1->sched_pri = MAXPRI_KERNEL;
++					p1->th_sched_bucket = TH_BUCKET_FIXPRI;
 +					thread_run_queue_reinsert(p1, SCHED_PREEMPT | SCHED_TAILQ);
 +				}
-+				kprintf("SAGIT RUNQ: pid1 requeued removed=%d\n", removed);
++				kprintf("SAGIT RUNQ: pid1 requeued removed=%d pri=%d bucket=%d\n",
++				    removed, p1->sched_pri, (int)p1->th_sched_bucket);
 +			}
 +			thread_unlock(p1);
 +		}
