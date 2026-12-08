@@ -986,7 +986,7 @@ diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
 diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
 --- a/iokit/bsddev/IOKitBSDInit.cpp
 +++ b/iokit/bsddev/IOKitBSDInit.cpp
-@@ -1021,3 +1021,10 @@
+@@ -1021,4 +1021,16 @@
  	assert(matching);
 +	extern void sweet_fbcon_stage(unsigned int stage) __asm__("_sweet_fbcon_stage");
 +	extern void sagit_trace_platform_dispatch(void) __asm__("_sagit_trace_platform_dispatch");
@@ -997,6 +997,12 @@ diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
 +	sweet_fbcon_stage(43);
 +	IOLog("SAGIT ROOT: SecureRoot platform wait returned, matched=%d\n", pe != NULL);
  	matching->release();
++	if (pe == NULL) {
++		IOLog("SAGIT ROOT: no IOPlatformExpert, skipping SecureRoot for bring-up\n");
++		sweet_fbcon_stage(71);
++		return;
++	}
+ 	assert(pe);
 diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
 --- a/iokit/Kernel/IOService.cpp
 +++ b/iokit/Kernel/IOService.cpp
