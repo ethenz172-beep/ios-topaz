@@ -946,17 +946,10 @@ diff --git a/pexpert/arm/pe_fiq.c b/pexpert/arm/pe_fiq.c
 diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
 --- a/iokit/bsddev/IOKitBSDInit.cpp
 +++ b/iokit/bsddev/IOKitBSDInit.cpp
-@@ -679,4 +679,12 @@
+@@ -679,4 +679,5 @@
  	int xchar, dchar;
  
 +	IOLog("SAGIT ROOT: entering IOBSD resource wait\n");
-+	/*
-+	 * Let the IOKit matching engine move the published IOBSD resource to the
-+	 * matched state first. Without the delay this wait reports immediate
-+	 * match=0 and takes the notifier path, which does not complete on Sagit;
-+	 * the immediate-match path is the one that reaches launchd.
-+	 */
-+	IOSleep(500);
  	// stall here for anyone matching on the IOBSD resource to finish (filesystems)
  	matching = IOService::serviceMatching(gIOResourcesKey);
 @@ -692,4 +693,5 @@
@@ -1060,10 +1053,23 @@ diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
  	LOCKWRITENOTIFY();
  	do{
  		if (cancelArgs.canceled) {
-@@ -6488,12 +6490,18 @@
+@@ -6488,12 +6490,29 @@
  		}
- 		result = (IOService *) copyExistingServices( matching,
- 		    kIOServiceMatchedState, kIONotifyOnce );
+-		result = (IOService *) copyExistingServices( matching,
+-		    kIOServiceMatchedState, kIONotifyOnce );
++		/*
++		 * The IOBSD resource is published before this wait runs, but the
++		 * matching engine may not have moved it to the matched state yet.
++		 * Accepting the registered state as well keeps the wait on the
++		 * immediate-match path; the notifier path completes the match but
++		 * then never wakes the waiter on Sagit.
++		 */
++		IOOptionBits sagitState = kIOServiceMatchedState;
++		if (traceBSD) {
++			sagitState |= kIOServiceRegisteredState;
++		}
++		result = (IOService *) copyExistingServices( matching,
++		    sagitState, kIONotifyOnce );
 +		if (traceBSD) {
 +			IOLog("SAGIT IOBSD: immediate match=%d\n", result != NULL);
 +		}
