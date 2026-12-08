@@ -542,7 +542,7 @@ diff --git a/osfmk/vm/vm_pageout.c b/osfmk/vm/vm_pageout.c
 diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 --- a/osfmk/kern/sched_prim.c
 +++ b/osfmk/kern/sched_prim.c
-@@ -2936,6 +2936,16 @@
+@@ -2936,6 +2936,17 @@
 +/* CPU 0 owns this one-shot diagnostic budget with interrupts masked. */
 +static unsigned int sagit_dispatch_samples;
 +void sagit_trace_platform_dispatch(void);
@@ -552,6 +552,7 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 +	sagit_dispatch_samples = 4;
 +}
 +static uint64_t sagit_pid1_tid;
++static thread_t sagit_pid1_thread;
 +
  static boolean_t
  thread_invoke(
@@ -559,7 +560,7 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
  	thread_t                        thread,
  	ast_t                           reason)
  {
-@@ -2946,6 +2949,31 @@
+@@ -2946,6 +2949,37 @@
  		    pl, (pl < 0 ? "unlocking an unlocked mutex or spinlock" :
  		    "blocking while holding a spinlock, or within interrupt context"));
  	}
@@ -586,6 +587,12 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 +		    (unsigned long long)thread_tid(thread), thread->sched_pri,
 +		    (unsigned long long)VM_KERNEL_UNSLIDE(thread->continuation),
 +		    get_threadtask(thread) == kernel_task);
++		if (sagit_pid1_thread != NULL) {
++			kprintf("SAGIT RUNQ: pid1 state=0x%x pri=%d onq=%d self=%d\n",
++			    sagit_pid1_thread->state, sagit_pid1_thread->sched_pri,
++			    sagit_pid1_thread->runq == current_processor(),
++			    sagit_pid1_thread == self);
++		}
 +	}
 +
  
@@ -599,7 +606,7 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 +#include <kern/thread_call.h>
  #include <kern/thread_group.h>
  #include <kern/ledger.h>
-@@ -5617,6 +5622,83 @@
+@@ -5617,6 +5622,84 @@
 +/* Sample the first user thread after the bootstrap wake. */
 +extern void sagit_trace_bootstrap_runq(thread_t thread);
 +uint64_t sagit_pid1_sample_deadline;
@@ -662,6 +669,7 @@ diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 +	static thread_call_data_t sample_at_one_second;
 +	uint64_t deadline;
 +	sagit_pid1_tid = thread_tid(thread);
++	sagit_pid1_thread = thread;
 +	kprintf("SAGIT TASK: pid1 tid=%llu\n", (unsigned long long)sagit_pid1_tid);
 +	sagit_log_bootstrap_runq(thread, "wake");
 +	thread_reference(thread);
