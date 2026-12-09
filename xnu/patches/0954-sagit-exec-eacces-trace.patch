@@ -1,0 +1,51 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -6377,4 +6377,5 @@
+ 	/* Only allow execution of regular files */
+ 	if (!vnode_isreg(vp)) {
++		kprintf("SAGIT EXEC: EACCES not a regular file\n");
+ 		return EACCES;
+ 	}
+@@ -6391,3 +6392,4 @@
+ 	if ((error = vnode_getattr(vp, vap, imgp->ip_vfs_context)) != 0) {
++		kprintf("SAGIT EXEC: vnode_getattr failed error=%d\n", error);
+ 		return error;
+ 	}
+@@ -6400,3 +6402,7 @@
++	kprintf("SAGIT EXEC: perm authopaque=%d mode=0%o size=%lld\n",
++	    vfs_authopaque(vnode_mount(vp)), (unsigned int)vap->va_mode,
++	    (long long)vap->va_data_size);
+ 	if (!vfs_authopaque(vnode_mount(vp)) && ((vap->va_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) == 0)) {
++		kprintf("SAGIT EXEC: EACCES no execute bit\n");
+ 		return EACCES;
+ 	}
+@@ -6433,4 +6440,5 @@
+ 	error = mac_vnode_check_exec(imgp->ip_vfs_context, vp, imgp);
+ 	if (error) {
++		kprintf("SAGIT EXEC: mac_vnode_check_exec failed error=%d\n", error);
+ 		return error;
+ 	}
+@@ -6445,3 +6453,4 @@
+ 	if ((error = vnode_authorize(vp, NULL, action, imgp->ip_vfs_context)) != 0) {
++		kprintf("SAGIT EXEC: vnode_authorize failed error=%d\n", error);
+ 		return error;
+ 	}
+@@ -7495,2 +7504,5 @@
+ 	os_reason_t signature_failure_reason = OS_REASON_NULL;
++	kprintf("SAGIT SIG: entered platform=%d csflags=0x%x mac_ret=%d cs_err=%d\n",
++	    (int)proc_platform(p), (unsigned int)imgp->ip_csflags,
++	    imgp->ip_mac_return, imgp->ip_cs_error != OS_REASON_NULL);
+ 
+@@ -7522,2 +7535,3 @@
+ 	if (imgp->ip_mac_return != 0) {
++		kprintf("SAGIT SIG: FAIL ip_mac_return=%d\n", imgp->ip_mac_return);
+ 		KERNEL_DEBUG_CONSTANT(BSDDBG_CODE(DBG_BSD_PROC, BSD_PROC_EXITREASON_CREATE) | DBG_FUNC_NONE,
+@@ -7531,2 +7545,3 @@
+ 	if (imgp->ip_cs_error != OS_REASON_NULL) {
++		kprintf("SAGIT SIG: FAIL ip_cs_error set (signature rejected)\n");
+ 		signature_failure_reason = imgp->ip_cs_error;
+@@ -7540,2 +7555,3 @@
+ 	if ((error = mac_proc_check_launch_constraints(p, imgp, &launch_constraint_reason)) != 0) {
++		kprintf("SAGIT SIG: FAIL launch constraints error=%d\n", error);
+ 		signature_failure_reason = launch_constraint_reason;
