@@ -65,7 +65,7 @@ jobs:
                 014[0-2]-*) echo "Excluded Topaz 4K experiment: $name"; continue ;;
                 09*)
                   case "$name" in
-                    0951-*|0953-*) ;;
+                    0951-*|0953-*|0954-*) ;;
                     *) echo "Excluded unported Topaz stack: $name"; continue ;;
                   esac ;;
               esac
