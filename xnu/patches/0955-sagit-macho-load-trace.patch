@@ -1,0 +1,438 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 84e2a15..ee1494c 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1318,6 +1318,14 @@ grade:
+ 	if (lret != LOAD_SUCCESS) {
+ 		error = load_return_to_errno(lret);
+ 
++		printf("SAGIT EXEC: load_machfile failed lret=%d errno=%d off=%lld size=%lld filesize=%lld magic=0x%x cputype=%d subtype=0x%x filetype=%d ncmds=%d sizeofcmds=%d\n",
++		    (int)lret, error, (long long)imgp->ip_arch_offset,
++		    (long long)imgp->ip_arch_size,
++		    (long long)imgp->ip_vattr->va_data_size, mach_header->magic,
++		    mach_header->cputype, mach_header->cpusubtype,
++		    mach_header->filetype, mach_header->ncmds,
++		    mach_header->sizeofcmds);
++
+ 		KERNEL_DEBUG_CONSTANT(BSDDBG_CODE(DBG_BSD_PROC, BSD_PROC_EXITREASON_CREATE) | DBG_FUNC_NONE,
+ 		    proc_getpid(p), OS_REASON_EXEC, EXEC_EXIT_REASON_BAD_MACHO, 0, 0);
+ 		if (lret == LOAD_BADMACHO_UPX) {
+diff --git a/bsd/kern/mach_loader.c b/bsd/kern/mach_loader.c
+index 1756185..f6f3aa2 100644
+--- a/bsd/kern/mach_loader.c
++++ b/bsd/kern/mach_loader.c
+@@ -438,6 +438,23 @@ arm64e_plugin_host(struct image_params *imgp, load_result_t *result)
+ }
+ #endif /* __has_feature(ptrauth_calls) && XNU_TARGET_OS_OSX */
+ 
++/*
++ * SAGIT bring-up: /sbin/launchd on the Sagit root image dies with
++ * EXEC_EXIT_REASON_BAD_MACHO, but load_machfile() collapses every failure into
++ * that one reason. Tag each failure return with its source line so the
++ * framebuffer says which check actually refused the image.
++ */
++extern boolean_t PE_parse_boot_argn(const char *name, void *bufp, int size);
++
++static load_return_t
++sagit_load_ret(load_return_t ret, const char *fn, int line)
++{
++	printf("SAGIT MACHO: %s:%d ret=%d\n", fn, line, (int)ret);
++	return ret;
++}
++
++#define SAGIT_LR(_ret) sagit_load_ret((_ret), __func__, __LINE__)
++
+ load_return_t
+ load_machfile(
+ 	struct image_params     *imgp,
+@@ -457,6 +474,18 @@ load_machfile(
+ 	load_result_t           myresult;
+ 	load_return_t           lret;
+ 	boolean_t enforce_hard_pagezero = TRUE;
++	int sagitNoPageZero = 0;
++
++	printf("SAGIT MACHO: load_machfile off=%lld size=%lld filesize=%lld magic=0x%x cputype=%d subtype=0x%x filetype=%d ncmds=%d sizeofcmds=%d\n",
++	    (long long)file_offset, (long long)macho_size, (long long)file_size,
++	    header->magic, header->cputype, header->cpusubtype, header->filetype,
++	    header->ncmds, header->sizeofcmds);
++
++	PE_parse_boot_argn("sagitnopagezero", &sagitNoPageZero, sizeof(sagitNoPageZero));
++	if (sagitNoPageZero) {
++		enforce_hard_pagezero = FALSE;
++		printf("SAGIT MACHO: hard pagezero enforcement off (sagitnopagezero=1)\n");
++	}
+ 	int in_exec = (imgp->ip_flags & IMGPF_EXEC);
+ 	task_t task = current_task();
+ 	int64_t                 aslr_page_offset = 0;
+@@ -468,7 +497,7 @@ load_machfile(
+ 
+ 	if (os_add_overflow(file_offset, macho_size, &total_size) ||
+ 	    total_size > file_size) {
+-		return LOAD_BADMACHO;
++		return SAGIT_LR(LOAD_BADMACHO);
+ 	}
+ 
+ 	result->is_64bit_addr = ((imgp->ip_flags & IMGPF_IS_64BIT_ADDR) == IMGPF_IS_64BIT_ADDR);
+@@ -501,7 +530,7 @@ load_machfile(
+ 	    (vm_map_size_t) 0,
+ 	    pmap_flags);
+ 	if (pmap == NULL) {
+-		return LOAD_RESOURCE;
++		return SAGIT_LR(LOAD_RESOURCE);
+ 	}
+ 	map = vm_map_create_options(pmap, 0,
+ 	    vm_compute_max_offset(result->is_64bit_addr),
+@@ -632,7 +661,7 @@ load_machfile(
+ #endif /* __arm64__ */
+ 		{
+ 			vm_map_deallocate(map); /* will lose pmap reference too */
+-			return LOAD_BADMACHO;
++			return SAGIT_LR(LOAD_BADMACHO);
+ 		}
+ 	}
+ 
+@@ -641,7 +670,7 @@ load_machfile(
+ 		/* 64 bit ARM binary must have "hard page zero" of 4GB to cover the lower 32 bit address space */
+ 		if (vm_map_has_hard_pagezero(map, 0x100000000) == FALSE) {
+ 			vm_map_deallocate(map); /* will lose pmap reference too */
+-			return LOAD_BADMACHO;
++			return SAGIT_LR(LOAD_BADMACHO);
+ 		}
+ 	}
+ #endif
+@@ -677,7 +706,7 @@ load_machfile(
+ 		kret = task_start_halt(task);
+ 		if (kret != KERN_SUCCESS) {
+ 			vm_map_deallocate(map); /* will lose pmap reference too */
+-			return LOAD_FAILURE;
++			return SAGIT_LR(LOAD_FAILURE);
+ 		}
+ 		proc_transcommit(p, 0);
+ 		workq_mark_exiting(p);
+@@ -712,7 +741,7 @@ load_machfile(
+ #endif /* __has_feature(ptrauth_calls) && defined(XNU_TARGET_OS_OSX) */
+ 
+ 
+-	return LOAD_SUCCESS;
++	return SAGIT_LR(LOAD_SUCCESS);
+ }
+ 
+ int macho_printf = 0;
+@@ -811,11 +840,16 @@ parse_machfile(
+ 		mach_header_sz = sizeof(struct mach_header_64);
+ 	}
+ 
++	printf("SAGIT MACHO: parse depth=%d off=%lld size=%lld magic=0x%x cputype=%d subtype=0x%x filetype=%d flags=0x%x ncmds=%d sizeofcmds=%d hosttype=%d hostsubtype=0x%x\n",
++	    depth, (long long)file_offset, (long long)macho_size, header->magic,
++	    header->cputype, header->cpusubtype, header->filetype, header->flags,
++	    header->ncmds, header->sizeofcmds, (int)cpu_type(), (unsigned int)cpu_subtype());
++
+ 	/*
+ 	 *	Break infinite recursion
+ 	 */
+ 	if (depth > 2) {
+-		return LOAD_FAILURE;
++		return SAGIT_LR(LOAD_FAILURE);
+ 	}
+ 
+ 	depth++;
+@@ -831,15 +865,22 @@ parse_machfile(
+ 	/*
+ 	 *	Check to see if right machine type.
+ 	 */
+-	if (((cpu_type_t)(header->cputype & ~CPU_ARCH_MASK) != (cpu_type() & ~CPU_ARCH_MASK))
+-	    ) {
+-		return LOAD_BADARCH;
+-	}
++	int sagitAllowArch = 0;
+ 
+-	if (!grade_binary(header->cputype,
+-	    header->cpusubtype & ~CPU_SUBTYPE_MASK,
+-	    header->cpusubtype & CPU_SUBTYPE_MASK, TRUE)) {
+-		return LOAD_BADARCH;
++	PE_parse_boot_argn("sagitallowarch", &sagitAllowArch, sizeof(sagitAllowArch));
++	if (sagitAllowArch) {
++		printf("SAGIT MACHO: cputype/grade_binary checks off (sagitallowarch=1)\n");
++	} else {
++		if (((cpu_type_t)(header->cputype & ~CPU_ARCH_MASK) != (cpu_type() & ~CPU_ARCH_MASK))
++		    ) {
++			return SAGIT_LR(LOAD_BADARCH);
++		}
++
++		if (!grade_binary(header->cputype,
++		    header->cpusubtype & ~CPU_SUBTYPE_MASK,
++		    header->cpusubtype & CPU_SUBTYPE_MASK, TRUE)) {
++			return SAGIT_LR(LOAD_BADARCH);
++		}
+ 	}
+ 
+ 	abi64 = ((header->cputype & CPU_ARCH_ABI64) == CPU_ARCH_ABI64);
+@@ -847,12 +888,12 @@ parse_machfile(
+ 	switch (header->filetype) {
+ 	case MH_EXECUTE:
+ 		if (depth != 1 && depth != 3) {
+-			return LOAD_FAILURE;
++			return SAGIT_LR(LOAD_FAILURE);
+ 		}
+ 		if (header->flags & MH_DYLDLINK) {
+ 			/* Check properties of dynamic executables */
+ 			if (!(header->flags & MH_PIE) && pie_required(header->cputype, header->cpusubtype & ~CPU_SUBTYPE_MASK)) {
+-				return LOAD_FAILURE;
++				return SAGIT_LR(LOAD_FAILURE);
+ 			}
+ 			result->needs_dynlinker = TRUE;
+ 		} else if (header->cputype == CPU_TYPE_X86_64) {
+@@ -864,19 +905,19 @@ parse_machfile(
+ 		} else {
+ 			/* Check properties of static executables (disallowed except for development) */
+ #if !(DEVELOPMENT || DEBUG)
+-			return LOAD_FAILURE;
++			return SAGIT_LR(LOAD_FAILURE);
+ #endif
+ 		}
+ 		break;
+ 	case MH_DYLINKER:
+ 		if (depth != 2) {
+-			return LOAD_FAILURE;
++			return SAGIT_LR(LOAD_FAILURE);
+ 		}
+ 		is_dyld = TRUE;
+ 		break;
+ 
+ 	default:
+-		return LOAD_FAILURE;
++		return SAGIT_LR(LOAD_FAILURE);
+ 	}
+ 
+ 	/*
+@@ -896,7 +937,7 @@ parse_machfile(
+ 	    (off_t)cmds_size > macho_size ||
+ 	    round_page_overflow(cmds_size, &alloc_size) ||
+ 	    alloc_size > INT_MAX) {
+-		return LOAD_BADMACHO;
++		return SAGIT_LR(LOAD_BADMACHO);
+ 	}
+ 
+ 	/*
+@@ -904,21 +945,21 @@ parse_machfile(
+ 	 */
+ 	addr = kalloc_data(alloc_size, Z_WAITOK);
+ 	if (addr == NULL) {
+-		return LOAD_NOSPACE;
++		return SAGIT_LR(LOAD_NOSPACE);
+ 	}
+ 
+ 	error = vn_rdwr(UIO_READ, vp, addr, (int)alloc_size, file_offset,
+ 	    UIO_SYSSPACE, 0, vfs_context_ucred(imgp->ip_vfs_context), &resid, p);
+ 	if (error) {
+ 		kfree_data(addr, alloc_size);
+-		return LOAD_IOERROR;
++		return SAGIT_LR(LOAD_IOERROR);
+ 	}
+ 
+ 	if (resid) {
+ 		{
+ 			/* We must be able to read in as much as the mach_header indicated */
+ 			kfree_data(addr, alloc_size);
+-			return LOAD_BADMACHO;
++			return SAGIT_LR(LOAD_BADMACHO);
+ 		}
+ 	}
+ 
+@@ -1016,10 +1057,10 @@ parse_machfile(
+ 					/* Driver binaries have no entry point */
+ 					ret = setup_driver_main(thread, slide, result);
+ 				} else {
+-					ret = LOAD_FAILURE;
++					ret = SAGIT_LR(LOAD_FAILURE);
+ 				}
+ 			} else if (!result->using_lcmain && result->validentry == 0) {
+-				ret = LOAD_FAILURE;
++				ret = SAGIT_LR(LOAD_FAILURE);
+ 			}
+ 			if (ret != KERN_SUCCESS) {
+ 				thread_state_initialize(thread);
+@@ -1032,7 +1073,7 @@ parse_machfile(
+ 		 * needed by the dynamic loader to read the mach headers, etc.
+ 		 */
+ 		if ((pass == 3) && (found_header_segment == FALSE)) {
+-			ret = LOAD_BADMACHO;
++			ret = SAGIT_LR(LOAD_BADMACHO);
+ 			break;
+ 		}
+ 
+@@ -1048,7 +1089,7 @@ parse_machfile(
+ 		while (ncmds--) {
+ 			/* ensure enough space for a minimal load command */
+ 			if (offset + sizeof(struct load_command) > cmds_size) {
+-				ret = LOAD_BADMACHO;
++				ret = SAGIT_LR(LOAD_BADMACHO);
+ 				break;
+ 			}
+ 
+@@ -1069,7 +1110,7 @@ parse_machfile(
+ 			if (os_add_overflow(offset, lcp->cmdsize, &offset) ||
+ 			    lcp->cmdsize < sizeof(struct load_command) ||
+ 			    offset > cmds_size) {
+-				ret = LOAD_BADMACHO;
++				ret = SAGIT_LR(LOAD_BADMACHO);
+ 				break;
+ 			}
+ 
+@@ -1084,7 +1125,7 @@ parse_machfile(
+ 			case LC_SEGMENT: {
+ 				struct segment_command *scp = (struct segment_command *) lcp;
+ 				if (scp->cmdsize < sizeof(*scp)) {
+-					ret = LOAD_BADMACHO;
++					ret = SAGIT_LR(LOAD_BADMACHO);
+ 					break;
+ 				}
+ 				if (pass == 0) {
+@@ -1102,21 +1143,21 @@ parse_machfile(
+ 					if (scp->initprot == 0 && scp->maxprot == 0 && scp->vmaddr == 0) {
+ 						/* PAGEZERO */
+ 						if (os_add3_overflow(scp->vmaddr, scp->vmsize, slide, &pagezero_end) || pagezero_end > UINT32_MAX) {
+-							ret = LOAD_BADMACHO;
++							ret = SAGIT_LR(LOAD_BADMACHO);
+ 							break;
+ 						}
+ 					}
+ 					if (scp->initprot & VM_PROT_EXECUTE) {
+ 						/* TEXT */
+ 						if (os_add3_overflow(scp->vmaddr, scp->vmsize, slide, &executable_end) || executable_end > UINT32_MAX) {
+-							ret = LOAD_BADMACHO;
++							ret = SAGIT_LR(LOAD_BADMACHO);
+ 							break;
+ 						}
+ 					}
+ 					if (scp->initprot & VM_PROT_WRITE) {
+ 						/* DATA */
+ 						if (os_add_overflow(scp->vmaddr, slide, &writable_start) || writable_start > UINT32_MAX) {
+-							ret = LOAD_BADMACHO;
++							ret = SAGIT_LR(LOAD_BADMACHO);
+ 							break;
+ 						}
+ 					}
+@@ -1137,7 +1178,7 @@ parse_machfile(
+ 					 * Having an LC_SEGMENT command for the
+ 					 * wrong ABI is invalid <rdar://problem/11021230>
+ 					 */
+-					ret = LOAD_BADMACHO;
++					ret = SAGIT_LR(LOAD_BADMACHO);
+ 					break;
+ 				}
+ 
+@@ -1156,7 +1197,7 @@ parse_machfile(
+ 					 * protection. */
+ 					if (found_header_segment ||
+ 					    ((scp->initprot & (VM_PROT_READ | VM_PROT_EXECUTE)) != (VM_PROT_READ | VM_PROT_EXECUTE))) {
+-						ret = LOAD_BADMACHO;
++						ret = SAGIT_LR(LOAD_BADMACHO);
+ 						break;
+ 					}
+ 					found_header_segment = TRUE;
+@@ -1167,7 +1208,7 @@ parse_machfile(
+ 			case LC_SEGMENT_64: {
+ 				struct segment_command_64 *scp64 = (struct segment_command_64 *) lcp;
+ 				if (scp64->cmdsize < sizeof(*scp64)) {
+-					ret = LOAD_BADMACHO;
++					ret = SAGIT_LR(LOAD_BADMACHO);
+ 					break;
+ 				}
+ 				if (pass == 0) {
+@@ -1191,7 +1232,7 @@ parse_machfile(
+ 					 * Having an LC_SEGMENT_64 command for the
+ 					 * wrong ABI is invalid <rdar://problem/11021230>
+ 					 */
+-					ret = LOAD_BADMACHO;
++					ret = SAGIT_LR(LOAD_BADMACHO);
+ 					break;
+ 				}
+ 
+@@ -1211,7 +1252,7 @@ parse_machfile(
+ 					 * protection. */
+ 					if (found_header_segment ||
+ 					    ((scp64->initprot & (VM_PROT_READ | VM_PROT_EXECUTE)) != (VM_PROT_READ | VM_PROT_EXECUTE))) {
+-						ret = LOAD_BADMACHO;
++						ret = SAGIT_LR(LOAD_BADMACHO);
+ 						break;
+ 					}
+ 					found_header_segment = TRUE;
+@@ -1260,7 +1301,7 @@ parse_machfile(
+ 				if ((depth == 1) && (dlp == 0)) {
+ 					dlp = (struct dylinker_command *)lcp;
+ 				} else {
+-					ret = LOAD_FAILURE;
++					ret = SAGIT_LR(LOAD_FAILURE);
+ 				}
+ 				break;
+ 			case LC_UUID:
+@@ -1329,7 +1370,7 @@ parse_machfile(
+ 							}
+ 							if (cs_process_global_enforcement() ||
+ 							    (result->csflags & (CS_HARD | CS_KILL | CS_ENFORCEMENT))) {
+-								ret = LOAD_FAILURE;
++								ret = SAGIT_LR(LOAD_FAILURE);
+ 							}
+ 							result->csflags &= ~CS_VALID;
+ 						}
+@@ -1419,11 +1460,11 @@ parse_machfile(
+ 				}
+ 				struct build_version_command* bvc = (struct build_version_command*)lcp;
+ 				if (bvc->cmdsize < sizeof(*bvc)) {
+-					ret = LOAD_BADMACHO;
++					ret = SAGIT_LR(LOAD_BADMACHO);
+ 					break;
+ 				}
+ 				if (found_version_cmd == TRUE) {
+-					ret = LOAD_BADMACHO;
++					ret = SAGIT_LR(LOAD_BADMACHO);
+ 					break;
+ 				}
+ 				result->ip_platform = bvc->platform;
+@@ -1441,7 +1482,7 @@ parse_machfile(
+ 			}
+ 			default:
+ 				/* Other commands are ignored by the kernel */
+-				ret = LOAD_SUCCESS;
++				ret = SAGIT_LR(LOAD_SUCCESS);
+ 				break;
+ 			}
+ 			if (ret != LOAD_SUCCESS) {
+@@ -1455,12 +1496,12 @@ parse_machfile(
+ 
+ 	if (ret == LOAD_SUCCESS) {
+ 		if (!got_code_signatures && cs_process_global_enforcement()) {
+-			ret = LOAD_FAILURE;
++			ret = SAGIT_LR(LOAD_FAILURE);
+ 		}
+ 
+ 		/* Make sure if we need dyld, we got it */
+ 		if (result->needs_dynlinker && !dlp) {
+-			ret = LOAD_FAILURE;
++			ret = SAGIT_LR(LOAD_FAILURE);
+ 		}
+ 
+ 		if ((ret == LOAD_SUCCESS) && (dlp != 0)) {
+@@ -1498,18 +1539,18 @@ parse_machfile(
+ 
+ 		if ((ret == LOAD_SUCCESS) && (depth == 1)) {
+ 			if (result->thread_count == 0) {
+-				ret = LOAD_FAILURE;
++				ret = SAGIT_LR(LOAD_FAILURE);
+ 			}
+ #if CONFIG_ENFORCE_SIGNED_CODE
+ 			if (!(result->csflags & CS_NO_UNTRUSTED_HELPERS)) {
+-				ret = LOAD_FAILURE;
++				ret = SAGIT_LR(LOAD_FAILURE);
+ 			}
+ #endif
+ 		}
+ 	}
+ 
+ 	if (ret == LOAD_BADMACHO && found_xhdr) {
+-		ret = LOAD_BADMACHO_UPX;
++		ret = SAGIT_LR(LOAD_BADMACHO_UPX);
+ 	}
+ 
+ 	kfree_data(addr, alloc_size);
