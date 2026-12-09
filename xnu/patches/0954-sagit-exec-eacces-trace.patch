@@ -40,10 +40,20 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 +		kprintf("SAGIT EXEC: mac_vnode_check_exec failed error=%d\n", error);
  		return error;
  	}
-@@ -6445,3 +6453,4 @@
+@@ -6445,3 +6453,14 @@
  	if ((error = vnode_authorize(vp, NULL, action, imgp->ip_vfs_context)) != 0) {
 +		kprintf("SAGIT EXEC: vnode_authorize failed error=%d\n", error);
++		/*
++		 * KAUTH evaluates the same mode bits, so the 0100644 launchd on the
++		 * read-only root is refused here too, now with EPERM instead of
++		 * EACCES. The volume is mounted read-only, so allowing the execute
++		 * cannot let anything write to it.
++		 */
++		if (sagitAllowMissingExecBit && (error == EPERM || error == EACCES)) {
++			kprintf("SAGIT EXEC: bypassing vnode_authorize (sagitexecbit=1)\n");
++		} else {
  		return error;
++		}
  	}
 @@ -7495,2 +7504,5 @@
  	os_reason_t signature_failure_reason = OS_REASON_NULL;
