@@ -1022,12 +1022,28 @@ diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
 diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
 --- a/iokit/bsddev/IOKitBSDInit.cpp
 +++ b/iokit/bsddev/IOKitBSDInit.cpp
-@@ -1021,4 +1021,16 @@
+@@ -1021,4 +1021,32 @@
  	assert(matching);
 +	extern void sweet_fbcon_stage(unsigned int stage) __asm__("_sweet_fbcon_stage");
 +	extern void sagit_trace_platform_dispatch(void) __asm__("_sagit_trace_platform_dispatch");
 +	sagit_trace_platform_dispatch();
 +	sweet_fbcon_stage(42);
++	/*
++	 * Sagit registers no IOPlatformExpert, so this wait can only end when the
++	 * 30 s timeout expires, and that timeout needs timer interrupts that this
++	 * port delivers only a handful of times. Whether the wait reports
++	 * immediate match=1 or takes the notifier path decides the whole boot, so
++	 * skip the wait entirely and let bsd_init continue deterministically.
++	 */
++	int sagitSkipSecureRoot = 1;
++	PE_parse_boot_argn("sagitsecureroot", &sagitSkipSecureRoot,
++	    sizeof(sagitSkipSecureRoot));
++	if (sagitSkipSecureRoot) {
++		IOLog("SAGIT ROOT: skipping SecureRoot platform wait (no IOPlatformExpert on Sagit)\n");
++		matching->release();
++		sweet_fbcon_stage(71);
++		return;
++	}
 +	IOLog("SAGIT ROOT: SecureRoot platform wait entered\n");
  	pe = (IOPlatformExpert *) IOService::waitForMatchingService(matching, 30ULL * kSecondScale);
 +	sweet_fbcon_stage(43);
