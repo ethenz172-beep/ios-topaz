@@ -40,7 +40,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 +		kprintf("SAGIT EXEC: mac_vnode_check_exec failed error=%d\n", error);
  		return error;
  	}
-@@ -6445,3 +6453,14 @@
+@@ -6445,3 +6453,20 @@
  	if ((error = vnode_authorize(vp, NULL, action, imgp->ip_vfs_context)) != 0) {
 +		kprintf("SAGIT EXEC: vnode_authorize failed error=%d\n", error);
 +		/*
@@ -51,6 +51,12 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 +		 */
 +		if (sagitAllowMissingExecBit && (error == EPERM || error == EACCES)) {
 +			kprintf("SAGIT EXEC: bypassing vnode_authorize (sagitexecbit=1)\n");
++			/*
++			 * exec_check_permissions ends with "return error", so leaving the
++			 * EPERM in place still fails the exec. Clear it, otherwise the
++			 * bypass only skips the early return.
++			 */
++			error = 0;
 +		} else {
  		return error;
 +		}
