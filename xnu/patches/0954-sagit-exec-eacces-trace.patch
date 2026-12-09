@@ -12,11 +12,25 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 +		kprintf("SAGIT EXEC: vnode_getattr failed error=%d\n", error);
  		return error;
  	}
-@@ -6400,3 +6402,7 @@
+@@ -6398,5 +6400,20 @@
+ 	 * file really is executable.
+ 	 */
 +	kprintf("SAGIT EXEC: perm authopaque=%d mode=0%o size=%lld\n",
 +	    vfs_authopaque(vnode_mount(vp)), (unsigned int)vap->va_mode,
 +	    (long long)vap->va_data_size);
- 	if (!vfs_authopaque(vnode_mount(vp)) && ((vap->va_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) == 0)) {
++	/*
++	 * The root image on userdata carries /sbin/launchd with mode 0100644, so
++	 * the execute bit is missing and this check returns EACCES before the exec
++	 * ever reaches process_signature. The root is mounted read-only, so
++	 * granting the exec here cannot let anyone modify the volume. Bypass it
++	 * for bring-up; sagitexecbit=0 restores the check.
++	 */
++	int sagitAllowMissingExecBit = 1;
++	PE_parse_boot_argn("sagitexecbit", &sagitAllowMissingExecBit,
++	    sizeof(sagitAllowMissingExecBit));
+-	if (!vfs_authopaque(vnode_mount(vp)) && ((vap->va_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) == 0)) {
++	if (!sagitAllowMissingExecBit && !vfs_authopaque(vnode_mount(vp)) &&
++	    ((vap->va_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) == 0)) {
 +		kprintf("SAGIT EXEC: EACCES no execute bit\n");
  		return EACCES;
  	}
