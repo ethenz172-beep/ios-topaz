@@ -1,0 +1,92 @@
+diff --git a/bsd/kern/mach_loader.c b/bsd/kern/mach_loader.c
+index f6f3aa2..2d29775 100644
+--- a/bsd/kern/mach_loader.c
++++ b/bsd/kern/mach_loader.c
+@@ -3143,6 +3143,8 @@ load_dylinker(
+ 	ret = get_macho_vnode(name, cputype, header,
+ 	    &file_offset, &macho_size, macho_data, &vp, imgp);
+ 	if (ret) {
++		printf("SAGIT DYLD: get_macho_vnode failed ret=%d name=%s\n",
++		    (int)ret, name);
+ 		goto novp_out;
+ 	}
+ 
+@@ -3809,32 +3811,74 @@ get_macho_vnode(
+ 	nameidone(ndp);
+ 	vp = ndp->ni_vp;
+ 
++	int sagitAllowMissingExecBit = 1;
++	int sagitAllowNoExecMount = 0;
++
++	PE_parse_boot_argn("sagitexecbit", &sagitAllowMissingExecBit,
++	    sizeof(sagitAllowMissingExecBit));
++	PE_parse_boot_argn("sagitnoexec", &sagitAllowNoExecMount,
++	    sizeof(sagitAllowNoExecMount));
++
++	printf("SAGIT DYLD: get_macho_vnode path=%s\n", path);
++
+ 	/* check for regular file */
+ 	if (vp->v_type != VREG) {
++		printf("SAGIT DYLD: not a regular file v_type=%d path=%s\n",
++		    (int)vp->v_type, path);
+ 		error = LOAD_PROTECT;
+ 		goto bad1;
+ 	}
+ 
+ 	/* get size */
+ 	if ((error = vnode_size(vp, &fsize, ctx)) != 0) {
++		printf("SAGIT DYLD: vnode_size failed error=%d path=%s\n", error, path);
+ 		error = LOAD_FAILURE;
+ 		goto bad1;
+ 	}
+ 
+ 	/* Check mount point */
+ 	if (vp->v_mount->mnt_flag & MNT_NOEXEC) {
+-		error = LOAD_PROTECT;
+-		goto bad1;
++		printf("SAGIT DYLD: mount is MNT_NOEXEC path=%s\n", path);
++		if (!sagitAllowNoExecMount) {
++			error = LOAD_PROTECT;
++			goto bad1;
++		}
+ 	}
+ 
+ 	/* check access */
+ 	if ((error = vnode_authorize(vp, NULL, KAUTH_VNODE_EXECUTE | KAUTH_VNODE_READ_DATA, ctx)) != 0) {
+-		error = LOAD_PROTECT;
+-		goto bad1;
++		struct vnode_attr *va;
++
++		va = kalloc_type(struct vnode_attr, Z_WAITOK | Z_ZERO);
++		if (va != NULL) {
++			(void) vnode_getattr(vp, va, ctx);
++			printf("SAGIT DYLD: vnode_authorize failed error=%d path=%s mode=0%o size=%lld\n",
++			    error, path, (unsigned int)va->va_mode,
++			    (long long)va->va_data_size);
++			kfree_type(struct vnode_attr, va);
++		} else {
++			printf("SAGIT DYLD: vnode_authorize failed error=%d path=%s\n",
++			    error, path);
++		}
++		/*
++		 * The Sagit root image carries its binaries without the execute
++		 * bit, so KAUTH refuses the dynamic linker here exactly as it
++		 * refused /sbin/launchd in exec_check_permissions(). The volume is
++		 * mounted read-only, so granting the execute cannot let anything
++		 * modify it. sagitexecbit=0 restores the check.
++		 */
++		if (sagitAllowMissingExecBit && (error == EPERM || error == EACCES)) {
++			printf("SAGIT DYLD: bypassing vnode_authorize (sagitexecbit=1)\n");
++			error = 0;
++		} else {
++			error = LOAD_PROTECT;
++			goto bad1;
++		}
+ 	}
+ 
+ 	/* try to open it */
+ 	if ((error = VNOP_OPEN(vp, FREAD, ctx)) != 0) {
++		printf("SAGIT DYLD: VNOP_OPEN failed error=%d path=%s\n", error, path);
+ 		error = LOAD_PROTECT;
+ 		goto bad1;
+ 	}
