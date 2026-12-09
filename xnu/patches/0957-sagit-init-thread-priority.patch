@@ -1,0 +1,96 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index ee1494c..7ff8d0f 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -146,6 +146,46 @@
+ 
+ #include <os/log.h>
+ 
++/*
++ * SAGIT bring-up: the exec'd init thread starts in the SHARE_DF timeshare
++ * bucket at BASEPRI_DEFAULT (31) while the kernel threads run FIXPRI at
++ * 91-95. With a single CPU the clutch hierarchy never lets the lower bucket
++ * out, so launchd never runs even though its exec succeeded. Promote the init
++ * thread to the top kernel priority before it is made runnable.
++ * sagitboostinit=0 restores the stock behaviour.
++ */
++static void
++sagit_boost_init_thread(proc_t p, thread_t th, const char *where)
++{
++	int sagitBoostInit = 1;
++	boolean_t removed = FALSE;
++
++	if (th == THREAD_NULL || p == PROC_NULL || proc_getpid(p) != 1) {
++		return;
++	}
++
++	PE_parse_boot_argn("sagitboostinit", &sagitBoostInit,
++	    sizeof(sagitBoostInit));
++	if (!sagitBoostInit) {
++		return;
++	}
++
++	thread_lock(th);
++	if (th->state & TH_RUN) {
++		removed = thread_run_queue_remove(th);
++	}
++	th->base_pri = MAXPRI_KERNEL;
++	th->sched_pri = MAXPRI_KERNEL;
++	th->th_sched_bucket = TH_BUCKET_FIXPRI;
++	if (removed) {
++		thread_run_queue_reinsert(th, SCHED_PREEMPT | SCHED_TAILQ);
++	}
++	printf("SAGIT INIT: boosted tid=%llu pri=%d base=%d bucket=%d removed=%d where=%s\n",
++	    (unsigned long long)thread_tid(th), th->sched_pri, th->base_pri,
++	    (int)th->th_sched_bucket, (int)removed, where);
++	thread_unlock(th);
++}
++
+ #if CONFIG_MACF
+ #include <security/mac_framework.h>
+ #include <security/mac_mach_internal.h>
+@@ -4653,6 +4693,7 @@ bad:
+ 	/* Release the thread ref returned by cloneproc/fork1 */
+ 	if (imgp != NULL && imgp->ip_new_thread) {
+ 		/* wake up the new thread */
++		sagit_boost_init_thread(p, imgp->ip_new_thread, "exec-new-thread");
+ 		task_clear_return_wait(get_threadtask(imgp->ip_new_thread), TCRW_CLEAR_FINAL_WAIT);
+ 		thread_deallocate(imgp->ip_new_thread);
+ 		imgp->ip_new_thread = NULL;
+@@ -6945,6 +6986,7 @@ load_init_program(proc_t p)
+ 			printf("load_init_program: attempting to load /sbin/launchd\n");
+ 			error = load_init_program_at_path(p, (user_addr_t)scratch_addr, "/sbin/launchd");
+ 			if (!error) {
++				sagit_boost_init_thread(p, current_thread(), "load-init-release");
+ 				return;
+ 			}
+ 
+@@ -6956,6 +6998,7 @@ load_init_program(proc_t p)
+ 			printf("load_init_program: attempting to load %s\n", launchd_path);
+ 			error = load_init_program_at_path(p, (user_addr_t)scratch_addr, launchd_path);
+ 			if (!error) {
++				sagit_boost_init_thread(p, current_thread(), "load-init-suffix");
+ 				return;
+ 			} else if (error != ENOENT) {
+ 				printf("load_init_program: failed loading %s: errno %d\n", launchd_path, error);
+@@ -6969,6 +7012,7 @@ load_init_program(proc_t p)
+ 		printf("load_init_program: attempting to load %s\n", init_programs[i]);
+ 		error = load_init_program_at_path(p, (user_addr_t)scratch_addr, init_programs[i]);
+ 		if (!error) {
++			sagit_boost_init_thread(p, current_thread(), "load-init-programs");
+ 			return;
+ 		} else if (error != ENOENT) {
+ 			printf("load_init_program: failed loading %s: errno %d\n", init_programs[i], error);
+diff --git a/bsd/kern/mach_loader.c b/bsd/kern/mach_loader.c
+index 2d29775..34f1996 100644
+--- a/bsd/kern/mach_loader.c
++++ b/bsd/kern/mach_loader.c
+@@ -705,6 +705,8 @@ load_machfile(
+ 		 */
+ 		kret = task_start_halt(task);
+ 		if (kret != KERN_SUCCESS) {
++			printf("SAGIT MACHO: task_start_halt failed kret=0x%x in_exec=%d\n",
++			    kret, in_exec);
+ 			vm_map_deallocate(map); /* will lose pmap reference too */
+ 			return SAGIT_LR(LOAD_FAILURE);
+ 		}
