@@ -86,35 +86,27 @@ jobs:
 
       - name: Deps
         run: |
-          # brew can hang for an hour on a cold CDN (seen 2026-12-22). Never let it
-          # block the build: give it 20 minutes, then continue with whatever the
-          # runner image already provides.
+          # Homebrew stopped shipping bottles for macOS 15 Intel (seen 2026-12-22):
+          # `brew install` wants to build ~27 formulae from source and hangs for
+          # hours. The runner image already has jq and ninja, so take cmake from
+          # PyPI and stub the two tools build.sh only probes for.
           export HOMEBREW_NO_AUTO_UPDATE=1
           export HOMEBREW_NO_INSTALL_CLEANUP=1
-          export HOMEBREW_NO_ENV_HINTS=1
-          ( brew install jq gum bash cmake ninja ccache ) &
-          brew_pid=$!
-          for _ in $(seq 1 120); do
-            if ! kill -0 "$brew_pid" 2>/dev/null; then break; fi
-            sleep 10
-          done
-          if kill -0 "$brew_pid" 2>/dev/null; then
-            echo "::warning::brew install still running after 20 minutes; stopping it and continuing"
-            kill -TERM "$brew_pid" 2>/dev/null || true
-            sleep 5
-            kill -KILL "$brew_pid" 2>/dev/null || true
-          else
-            wait "$brew_pid" || echo "::warning::brew install exited non-zero"
-          fi
-          for tool in jq cmake ninja; do
+          python3 -m pip install --quiet --user --upgrade cmake ninja             || python3 -m pip install --quiet --user --break-system-packages --upgrade cmake ninja             || echo "::warning::pip could not install cmake/ninja"
+          USER_BIN="$(python3 -m site --user-base)/bin"
+          echo "$USER_BIN" >> "$GITHUB_PATH"
+          export PATH="$USER_BIN:$PATH"
+          # MACOS_VERSION is always set, so gum is never invoked, and xcodes is
+          # only used to install Xcode (already on the image).
+          printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/xcodes >/dev/null
+          printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/gum >/dev/null
+          sudo chmod +x /usr/local/bin/xcodes /usr/local/bin/gum
+          for tool in jq gum xcodes cmake ninja; do
             if ! command -v "$tool" >/dev/null 2>&1; then
-              echo "::error::$tool is missing and brew did not install it"
+              echo "::error::$tool is missing"
               exit 1
             fi
           done
-          # build.sh only checks that xcodes exists (Xcode is preinstalled); no bottle on macOS 14
-          printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/xcodes >/dev/null
-          sudo chmod +x /usr/local/bin/xcodes
           sw_vers
           ls -d /Applications/Xcode*.app
           XC=$(ls -d /Applications/Xcode_*.app | sort -V | head -1)
