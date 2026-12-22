@@ -1,0 +1,148 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index f5d51d4..e93e0b6 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -5141,6 +5141,11 @@ __mac_execve(proc_t p, struct __mac_execve_args *uap, int32_t *retval __unused)
+ 		error = proc_transstart(p, 0, 0);
+ 	}
+ 
++	if (proc_getpid(p) == 1) {
++		kprintf("SAGIT EXEC: after proc_transstart error=%d exec_done=%d\n",
++		    error, exec_done);
++	}
++
+ 	if (!error) {
+ 		task_bank_init(new_task);
+ 		proc_transend(p, 0);
+@@ -5213,6 +5218,32 @@ __mac_execve(proc_t p, struct __mac_execve_args *uap, int32_t *retval __unused)
+ 		DTRACE_PROC1(exec__failure, int, error);
+ 	}
+ 
++	if (error != 0 && proc_getpid(p) == 1) {
++		int sagitForceExecSetup = 1;
++
++		PE_parse_boot_argn("sagitforceexecsetup", &sagitForceExecSetup,
++		    sizeof(sagitForceExecSetup));
++		kprintf("SAGIT EXEC: post-exec error=%d exec_done=%d force=%d\n",
++		    error, exec_done, sagitForceExecSetup);
++		if (sagitForceExecSetup && exec_done && new_task != NULL) {
++			/*
++			 * Bring-up: exec already switched to the new task, so the bank,
++			 * JIT and VM policy setup that the !error branch performs is what
++			 * dyld needs to map the shared cache. Run the safe subset; the
++			 * transaction pair (task_bank_init/proc_transend) stays skipped
++			 * because proc_transstart() failed.
++			 */
++			thread_affinity_exec(current_thread());
++			proc_inherit_task_role(new_task, old_task);
++			task_set_main_thread_qos(new_task, imgp->ip_new_thread);
++#if __has_feature(ptrauth_calls)
++			task_set_pac_exception_fatal_flag(new_task);
++#endif /* __has_feature(ptrauth_calls) */
++			proc_apply_jit_and_vm_policies(imgp, p, new_task);
++			kprintf("SAGIT EXEC: forced post-exec setup applied\n");
++		}
++	}
++
+ exit_with_error:
+ 
+ 	/* terminate the new task it if exec failed  */
+@@ -5255,10 +5286,14 @@ exit_with_error:
+ 				sweet_fbcon_stage(66);
+ 				kprintf("SAGIT INIT: execve new thread tid=%llu error=%d\n",
+ 				    (unsigned long long)thread_tid(imgp->ip_new_thread), error);
+-				if (!error) {
+-					sagit_boost_init_thread(p, imgp->ip_new_thread,
+-					    "execve-new-thread");
+-				}
++				/*
++				 * Promote even when error is non-zero: the 0963 boot lit the
++				 * "execve cloned a thread" tile (66) but not the boost tile (67),
++				 * i.e. this is the thread that runs launchd while error is
++				 * already set here, so gating on !error skipped the promotion.
++				 */
++				sagit_boost_init_thread(p, imgp->ip_new_thread,
++				    "execve-new-thread");
+ 			}
+ 			/* wake up the new exec thread */
+ 			task_clear_return_wait(get_threadtask(imgp->ip_new_thread), TCRW_CLEAR_FINAL_WAIT);
+diff --git a/bsd/vm/vm_unix.c b/bsd/vm/vm_unix.c
+index 336c84d..a8d7291 100644
+--- a/bsd/vm/vm_unix.c
++++ b/bsd/vm/vm_unix.c
+@@ -2247,6 +2247,15 @@ shared_region_map_and_slide_setup(
+ 		(void *)VM_KERNEL_ADDRPERM(current_thread()),
+ 		proc_getpid(p), p->p_comm));
+ 
++	{
++		extern void sweet_fbcon_stage(unsigned int stage);
++		extern void kprintf(const char *fmt, ...);
++
++		sweet_fbcon_stage(72);
++		kprintf("SAGIT SHR: setup pid=%d files=%u mappings=%u\n",
++		    proc_getpid(p), files_count, mappings_count);
++	}
++
+ 	if (files_count > _SR_FILE_MAPPINGS_MAX_FILES) {
+ 		error = E2BIG;
+ 		goto done;
+@@ -2424,6 +2433,29 @@ shared_region_map_and_slide_setup(
+ 			goto after_root_check;
+ 		}
+ #endif /* DEVELOPMENT || DEBUG */
++		{
++			static int sagit_shr_trust_noted;
++			int sagitShrTrust = 1;
++			extern boolean_t PE_parse_boot_argn(const char *name, void *bufp, int size);
++
++			PE_parse_boot_argn("sagitshrtrust", &sagitShrTrust,
++			    sizeof(sagitShrTrust));
++			if (sagitShrTrust) {
++				/*
++				 * The SWEET kernel has no AMFI/Image4 trust cache (patch
++				 * 0015), so query_trust_cache() always returns
++				 * KERN_NOT_FOUND and every subcache falls through to the
++				 * root-ownership check. Treat the cache as trusted: the
++				 * root volume is mounted read-only. sagitshrtrust=0
++				 * restores the stock behaviour.
++				 */
++				if (!sagit_shr_trust_noted) {
++					sagit_shr_trust_noted = 1;
++					kprintf("SAGIT SHR: trust cache bypass on (sagitshrtrust=1)\n");
++				}
++				goto after_root_check;
++			}
++		}
+ 		struct cs_blob *blob = csvnode_get_blob(srfmp->vp, 0);
+ 		if (blob == NULL) {
+ 			SHARED_REGION_TRACE_ERROR(
+@@ -2677,6 +2709,14 @@ scdir_ok:
+ 		}
+ 	}
+ done:
++	{
++		extern void sweet_fbcon_stage(unsigned int stage);
++
++		kprintf("SAGIT SHR: setup done error=%d files=%u\n", error, files_count);
++		if (error == 0) {
++			sweet_fbcon_stage(73);
++		}
++	}
+ 	if (error != 0) {
+ 		shared_region_map_and_slide_cleanup(p, files_count, *sr_file_mappings, shared_region);
+ 		*sr_file_mappings = NULL;
+@@ -2735,6 +2775,14 @@ _shared_region_map_and_slide(
+ 
+ 	/* map the file(s) into that shared region's submap */
+ 	kr = vm_shared_region_map_file(shared_region, files_count, sr_file_mappings);
++	{
++		extern void sweet_fbcon_stage(unsigned int stage);
++
++		kprintf("SAGIT SHR: map_file kr=0x%x files=%u\n", kr, files_count);
++		if (kr == KERN_SUCCESS) {
++			sweet_fbcon_stage(74);
++		}
++	}
+ 	if (kr != KERN_SUCCESS) {
+ 		SHARED_REGION_TRACE_ERROR(("shared_region: %p [%d(%s)] map(): "
+ 		    "vm_shared_region_map_file() failed kr=0x%x\n",
