@@ -143,9 +143,9 @@ jobs:
           MAKEFLAGS: ${{ inputs.keep_going == 'false' && '' || '-k' }}
         run: |
           git config --global url."https://repo.or.cz/BearSSL.mirror.git".insteadOf "https://www.bearssl.org/git/BearSSL"
-          ccache -z
+          if command -v ccache >/dev/null 2>&1; then ccache -z; fi
           bash build.sh
-          ccache -s
+          if command -v ccache >/dev/null 2>&1; then ccache -s; fi
 
       - name: Verify linked SWEET CPU diagnostics
         if: env.MACHINE_CONFIG == 'SWEET'
