@@ -1,0 +1,156 @@
+diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
+index 9de68e1..8759169 100644
+--- a/bsd/kern/sys_generic.c
++++ b/bsd/kern/sys_generic.c
+@@ -854,6 +854,17 @@ ioctl(struct proc *p, struct ioctl_args *uap, __unused int32_t *retval)
+ 	char stkbuf[STK_PARAMS] = {};
+ 	int fd = uap->fd;
+ 	u_long com = uap->com;
++
++	{
++		extern void kprintf(const char *fmt, ...);
++		static int sagit_ioctl_trace_budget = 80;
++
++		if (proc_getpid(p) == 1 && sagit_ioctl_trace_budget > 0) {
++			sagit_ioctl_trace_budget--;
++			kprintf("SAGIT SYS: ioctl fd=%d com=0x%lx\n", fd,
++			    (unsigned long)com);
++		}
++	}
+ 	struct vfs_context context = *vfs_context_current();
+ 
+ 	AUDIT_ARG(fd, uap->fd);
+diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
+index 23ee4d5..4092a06 100644
+--- a/bsd/vfs/vfs_syscalls.c
++++ b/bsd/vfs/vfs_syscalls.c
+@@ -395,11 +395,48 @@ vfs_mount_override_type_name(mount_t mp, const char *name)
+  * Mount a file system.
+  */
+ /* ARGSUSED */
++/*
++ * SAGIT bring-up: libignition's preboot stage fails with
++ * "failed to lookup preboot: 25". Trace the vfs syscalls pid 1 makes so the
++ * failing lookup shows up on the framebuffer.
++ */
++static int sagit_sys_trace_budget = 150;
++
++#define SAGIT_SYS_TRACE(_p, _fmt, ...) do {                              \
++	if (proc_getpid(_p) == 1 && sagit_sys_trace_budget > 0) {        \
++		sagit_sys_trace_budget--;                                 \
++		kprintf("SAGIT SYS: " _fmt "\n", ##__VA_ARGS__);          \
++	}                                                                \
++} while (0)
++
++static void
++sagit_trace_path(const char *what, proc_t p, user_addr_t path)
++{
++	extern void kprintf(const char *fmt, ...);
++	extern int copyinstr(user_addr_t uaddr, void *kaddr, size_t len, size_t *lencopied);
++	char buf[64];
++	size_t len = 0;
++
++	if (proc_getpid(p) != 1 || sagit_sys_trace_budget <= 0) {
++		return;
++	}
++	sagit_sys_trace_budget--;
++	if (path != 0 && copyinstr(path, buf, sizeof(buf), &len) == 0) {
++		buf[sizeof(buf) - 1] = '\0';
++		kprintf("SAGIT SYS: %s path=%s\n", what, buf);
++	} else {
++		kprintf("SAGIT SYS: %s path=0x%llx (unreadable)\n", what,
++		    (unsigned long long)path);
++	}
++}
++
+ int
+ mount(proc_t p, struct mount_args *uap, __unused int32_t *retval)
+ {
+ 	struct __mac_mount_args muap;
+ 
++	SAGIT_SYS_TRACE(p, "mount flags=0x%x", uap->flags);
++
+ 	muap.type = uap->type;
+ 	muap.path = uap->path;
+ 	muap.flags = uap->flags;
+@@ -3442,6 +3479,8 @@ int
+ statfs(proc_t p, struct statfs_args *uap, __unused int32_t *retval)
+ {
+ 	int error;
++
++	sagit_trace_path("statfs", p, uap->path);
+ 	struct mount *mp;
+ 	struct nameidata nd;
+ 	vfs_context_t ctx = vfs_context_current();
+@@ -3471,6 +3510,8 @@ int
+ fstatfs(proc_t p, struct fstatfs_args *uap, __unused int32_t *retval)
+ {
+ 	int error;
++
++	SAGIT_SYS_TRACE(p, "fstatfs fd=%d", uap->fd);
+ 	vnode_t vp = NULL;
+ 	struct mount *mp;
+ 
+@@ -3894,6 +3935,8 @@ int
+ getfsstat64(__unused proc_t p, struct getfsstat64_args *uap, int *retval)
+ {
+ 	user_addr_t sfsp;
++
++	SAGIT_SYS_TRACE(p, "getfsstat64 bufsize=%d", uap->bufsize);
+ 	int count, maxcount;
+ 	struct getfsstat_struct fst;
+ 
+@@ -5074,6 +5117,8 @@ int
+ open_nocancel(__unused proc_t p, struct open_nocancel_args *uap,
+     int32_t *retval)
+ {
++	sagit_trace_path("open", p, uap->path);
++
+ 	return openat_internal(vfs_context_current(), uap->path, uap->flags,
+ 	           uap->mode, AT_FDCWD, UIO_USERSPACE, retval);
+ }
+diff --git a/osfmk/vm/vm_shared_region.c b/osfmk/vm/vm_shared_region.c
+index db1d613..d37ea98 100644
+--- a/osfmk/vm/vm_shared_region.c
++++ b/osfmk/vm/vm_shared_region.c
+@@ -1021,6 +1021,17 @@ vm_shared_region_start_address(
+ 
+ 	if (sr_first_mapping == (mach_vm_offset_t) -1) {
+ 		/* shared region is empty */
++		{
++			extern void kprintf(const char *fmt, ...);
++			static int sagit_empty_noted;
++
++			if (sagit_empty_noted < 4) {
++				sagit_empty_noted++;
++				kprintf("SAGIT SHR: start_address empty base=0x%llx ref=%d inprog=%d\n",
++				    (long long)sr_base_address, shared_region->sr_ref_count,
++				    shared_region->sr_mapping_in_progress);
++			}
++		}
+ 		kr = KERN_INVALID_ADDRESS;
+ 	} else {
+ 		kr = KERN_SUCCESS;
+@@ -1866,6 +1877,22 @@ vm_shared_region_map_file_setup(
+ 					 */
+ 					mappings[i].sms_size = 0;
+ 					kr = KERN_SUCCESS;
++					{
++						extern void kprintf(const char *fmt, ...);
++
++						/*
++						 * SAGIT bring-up: when every mapping was already
++						 * present, nothing sets sr_first_mapping, so
++						 * vm_shared_region_start_address() keeps reporting
++						 * "shared region is empty" and dyld's check_np()
++						 * never succeeds even though the cache is mapped.
++						 */
++						if (shared_region->sr_first_mapping == (mach_vm_offset_t)-1) {
++							shared_region->sr_first_mapping = target_address;
++							kprintf("SAGIT SHR: first_mapping recovered 0x%llx (already mapped)\n",
++							    (long long)target_address);
++						}
++					}
+ 				} else {
+ 					break;
+ 				}
