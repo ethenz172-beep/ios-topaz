@@ -1,0 +1,63 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index f51bdd9..f20ac2c 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -4682,8 +4682,13 @@ bad:
+ 	}
+ 
+ 	/* Release the thread ref returned by cloneproc/fork1 */
++	if (imgp != NULL && imgp->ip_new_thread == NULL && proc_getpid(p) == 1) {
++		printf("SAGIT INIT: exec kept the current thread (no ip_new_thread)\n");
++	}
+ 	if (imgp != NULL && imgp->ip_new_thread) {
+ 		/* wake up the new thread */
++		printf("SAGIT INIT: exec created a new thread tid=%llu\n",
++		    (unsigned long long)thread_tid(imgp->ip_new_thread));
+ 		sagit_boost_init_thread(p, imgp->ip_new_thread, "exec-new-thread");
+ 		task_clear_return_wait(get_threadtask(imgp->ip_new_thread), TCRW_CLEAR_FINAL_WAIT);
+ 		thread_deallocate(imgp->ip_new_thread);
+diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
+index 8987725..96a7e00 100644
+--- a/osfmk/kern/sched_prim.c
++++ b/osfmk/kern/sched_prim.c
+@@ -3017,6 +3017,22 @@ thread_invoke(
+ 	}
+ 
+ 
++	/*
++	 * SAGIT bring-up: report the first non-kernel threads that actually get
++	 * dispatched, so we can tell whether launchd ever runs in user mode.
++	 */
++	if (get_threadtask(thread) != kernel_task) {
++		static uint64_t sagit_user_dispatch_count;
++
++		if (sagit_user_dispatch_count < 8) {
++			sagit_user_dispatch_count++;
++			printf("SAGIT USER: dispatched tid=%llu pri=%d bucket=%d init=%d\n",
++			    (unsigned long long)thread_tid(thread), thread->sched_pri,
++			    (int)thread->th_sched_bucket,
++			    (sagit_init_tid != 0 && thread_tid(thread) == sagit_init_tid));
++		}
++	}
++
+ 	thread_continue_t       continuation = self->continuation;
+ 	void                    *parameter   = self->parameter;
+ 
+@@ -6364,6 +6380,8 @@ thread_prepare_for_handoff(thread_t thread, thread_handoff_option_t option)
+  * never runs even though its exec succeeded. Called from kern_exec.c, which
+  * cannot touch struct thread directly (MACH_KERNEL_PRIVATE).
+  */
++uint64_t sagit_init_tid = 0;
++
+ void
+ sagit_boost_thread_priority(thread_t thread, const char *where)
+ {
+@@ -6373,6 +6391,8 @@ sagit_boost_thread_priority(thread_t thread, const char *where)
+ 		return;
+ 	}
+ 
++	sagit_init_tid = thread_tid(thread);
++
+ 	thread_lock(thread);
+ 	if (thread->state & TH_RUN) {
+ 		removed = thread_run_queue_remove(thread);
