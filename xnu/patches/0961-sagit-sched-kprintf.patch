@@ -1,0 +1,13 @@
+diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
+index a2a6125..c907b2f 100644
+--- a/osfmk/kern/sched_prim.c
++++ b/osfmk/kern/sched_prim.c
+@@ -3032,7 +3032,7 @@ thread_invoke(
+ 
+ 		if (sagit_user_dispatch_count < 8) {
+ 			sagit_user_dispatch_count++;
+-			printf("SAGIT USER: dispatched tid=%llu pri=%d bucket=%d init=%d\n",
++			kprintf("SAGIT USER: dispatched tid=%llu pri=%d bucket=%d init=%d\n",
+ 			    (unsigned long long)thread_tid(thread), thread->sched_pri,
+ 			    (int)thread->th_sched_bucket,
+ 			    (sagit_init_tid != 0 && thread_tid(thread) == sagit_init_tid));
