@@ -1,0 +1,17 @@
+diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
+index 96a7e00..a2a6125 100644
+--- a/osfmk/kern/sched_prim.c
++++ b/osfmk/kern/sched_prim.c
+@@ -129,6 +129,12 @@
+ #include <stdatomic.h>
+ #include <os/atomic_private.h>
+ 
++/*
++ * SAGIT bring-up: tid of the thread promoted by sagit_boost_thread_priority().
++ * Defined further down this file; declared here because thread_invoke() reads it.
++ */
++extern uint64_t sagit_init_tid;
++
+ #ifdef KDBG_MACOS_RELEASE
+ #define KTRC KDBG_MACOS_RELEASE
+ #else
