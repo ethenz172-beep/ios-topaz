@@ -1,0 +1,92 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 7ff8d0f..f51bdd9 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -153,14 +153,18 @@
+  * out, so launchd never runs even though its exec succeeded. Promote the init
+  * thread to the top kernel priority before it is made runnable.
+  * sagitboostinit=0 restores the stock behaviour.
++ *
++ * struct thread is only complete under MACH_KERNEL_PRIVATE, which the BSD
++ * sources do not define, so the promotion itself lives in sched_prim.c.
+  */
++extern void sagit_boost_thread_priority(thread_t th, const char *where);
++
+ static void
+ sagit_boost_init_thread(proc_t p, thread_t th, const char *where)
+ {
+ 	int sagitBoostInit = 1;
+-	boolean_t removed = FALSE;
+ 
+-	if (th == THREAD_NULL || p == PROC_NULL || proc_getpid(p) != 1) {
++	if (th == NULL || p == PROC_NULL || proc_getpid(p) != 1) {
+ 		return;
+ 	}
+ 
+@@ -170,20 +174,7 @@ sagit_boost_init_thread(proc_t p, thread_t th, const char *where)
+ 		return;
+ 	}
+ 
+-	thread_lock(th);
+-	if (th->state & TH_RUN) {
+-		removed = thread_run_queue_remove(th);
+-	}
+-	th->base_pri = MAXPRI_KERNEL;
+-	th->sched_pri = MAXPRI_KERNEL;
+-	th->th_sched_bucket = TH_BUCKET_FIXPRI;
+-	if (removed) {
+-		thread_run_queue_reinsert(th, SCHED_PREEMPT | SCHED_TAILQ);
+-	}
+-	printf("SAGIT INIT: boosted tid=%llu pri=%d base=%d bucket=%d removed=%d where=%s\n",
+-	    (unsigned long long)thread_tid(th), th->sched_pri, th->base_pri,
+-	    (int)th->th_sched_bucket, (int)removed, where);
+-	thread_unlock(th);
++	sagit_boost_thread_priority(th, where);
+ }
+ 
+ #if CONFIG_MACF
+diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
+index 7715cdd..8987725 100644
+--- a/osfmk/kern/sched_prim.c
++++ b/osfmk/kern/sched_prim.c
+@@ -6355,6 +6355,40 @@ thread_prepare_for_handoff(thread_t thread, thread_handoff_option_t option)
+  *	be changed under the thread lock after calling this function,
+  *	most importantly thread->sched_pri.
+  */
++/*
++ * SAGIT bring-up: promote a thread to the top kernel FIXPRI priority.
++ *
++ * The exec'd init thread starts in the SHARE_DF timeshare bucket at
++ * BASEPRI_DEFAULT (31) while the kernel threads run FIXPRI at 91-95. With a
++ * single CPU the clutch hierarchy never lets the lower bucket out, so launchd
++ * never runs even though its exec succeeded. Called from kern_exec.c, which
++ * cannot touch struct thread directly (MACH_KERNEL_PRIVATE).
++ */
++void
++sagit_boost_thread_priority(thread_t thread, const char *where)
++{
++	boolean_t removed = FALSE;
++
++	if (thread == THREAD_NULL) {
++		return;
++	}
++
++	thread_lock(thread);
++	if (thread->state & TH_RUN) {
++		removed = thread_run_queue_remove(thread);
++	}
++	thread->base_pri = MAXPRI_KERNEL;
++	thread->sched_pri = MAXPRI_KERNEL;
++	thread->th_sched_bucket = TH_BUCKET_FIXPRI;
++	if (removed) {
++		thread_run_queue_reinsert(thread, SCHED_PREEMPT | SCHED_TAILQ);
++	}
++	printf("SAGIT INIT: boosted tid=%llu pri=%d base=%d bucket=%d removed=%d where=%s\n",
++	    (unsigned long long)thread_tid(thread), thread->sched_pri,
++	    thread->base_pri, (int)thread->th_sched_bucket, (int)removed, where);
++	thread_unlock(thread);
++}
++
+ boolean_t
+ thread_run_queue_remove(
+ 	thread_t        thread)
